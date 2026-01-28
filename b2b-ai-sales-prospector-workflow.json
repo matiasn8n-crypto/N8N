@@ -18,65 +18,21 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "https://google.serper.dev/search",
-        "authentication": "genericCredentialType",
-        "genericAuthType": "httpHeaderAuth",
+        "url": "https://api.tavily.com/search",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ q: $json.body.company_domain + ' company news latest funding', num: 5 }) }}",
+        "jsonBody": "={{ JSON.stringify({ api_key: 'REPLACE_WITH_TAVILY_API_KEY', query: $json.body.company_domain + ' company news latest funding product launch 2024 2025', search_depth: 'advanced', include_answer: true, max_results: 5 }) }}",
         "options": {
-          "timeout": 10000,
+          "timeout": 15000,
           "fullResponse": false
         }
       },
       "id": "a1b2c3d4-0002-4000-8000-000000000002",
-      "name": "Research Company - Serper API",
+      "name": "Research Company - Tavily",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [480, 460],
-      "credentials": {
-        "httpHeaderAuth": {
-          "id": "REPLACE_WITH_SERPER_CREDENTIAL_ID",
-          "name": "Serper API Key"
-        }
-      },
       "onError": "continueErrorOutput"
-    },
-    {
-      "parameters": {
-        "method": "GET",
-        "url": "=https://autocomplete.clearbit.com/v1/companies/suggest?query={{ $('Webhook Trigger').item.json.body.company_domain }}",
-        "authentication": "genericCredentialType",
-        "genericAuthType": "httpHeaderAuth",
-        "options": {
-          "timeout": 10000,
-          "fullResponse": false
-        }
-      },
-      "id": "a1b2c3d4-0003-4000-8000-000000000003",
-      "name": "Enrich Company - Clearbit",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.2,
-      "position": [480, 700],
-      "credentials": {
-        "httpHeaderAuth": {
-          "id": "REPLACE_WITH_CLEARBIT_CREDENTIAL_ID",
-          "name": "Clearbit API Key"
-        }
-      },
-      "onError": "continueErrorOutput"
-    },
-    {
-      "parameters": {
-        "mode": "combine",
-        "combinationMode": "mergeByPosition",
-        "options": {}
-      },
-      "id": "a1b2c3d4-0004-4000-8000-000000000004",
-      "name": "Merge Research Data",
-      "type": "n8n-nodes-base.merge",
-      "typeVersion": 3,
-      "position": [740, 560]
     },
     {
       "parameters": {
@@ -102,50 +58,52 @@
             },
             {
               "id": "set-field-4",
-              "name": "search_results",
-              "value": "={{ JSON.stringify($json) }}",
+              "name": "tavily_answer",
+              "value": "={{ $json.answer || 'No summary available' }}",
               "type": "string"
             },
             {
               "id": "set-field-5",
-              "name": "company_info",
-              "value": "={{ $('Enrich Company - Clearbit').item.json ? JSON.stringify($('Enrich Company - Clearbit').item.json) : 'No enrichment data available' }}",
+              "name": "tavily_results",
+              "value": "={{ $json.results ? $json.results.map(r => '- ' + r.title + ': ' + r.content).join('\\n') : 'No results found' }}",
               "type": "string"
             }
           ]
         },
         "options": {}
       },
-      "id": "a1b2c3d4-0005-4000-8000-000000000005",
+      "id": "a1b2c3d4-0003-4000-8000-000000000003",
       "name": "Prepare Research Context",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
-      "position": [960, 560]
+      "position": [740, 460]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=You are a senior B2B sales research analyst. Analyze the following research data for the company at domain \"{{ $json.company_domain }}\".\n\nThe prospect is {{ $json.prospect_name }}, who holds the role of {{ $json.prospect_role }}.\n\n--- TAVILY AI SUMMARY ---\n{{ $json.tavily_answer }}\n\n--- DETAILED SEARCH RESULTS ---\n{{ $json.tavily_results }}\n\n--- INSTRUCTIONS ---\n1. Summarize what this company does in 1-2 sentences.\n2. Identify their most likely current pain point or strategic priority based on recent news, hiring trends, or product launches.\n3. Identify 1 specific icebreaker fact (recent funding round, product launch, executive hire, award, or partnership) that we can reference in a cold email.\n4. Assess how our AI-powered workflow automation service could help them.\n\nOutput your analysis in this exact JSON format:\n{\n  \"company_summary\": \"...\",\n  \"key_pain_point\": \"...\",\n  \"icebreaker\": \"...\",\n  \"service_relevance\": \"...\"\n}",
+        "options": {
+          "systemMessage": "You are an expert B2B sales intelligence analyst. You extract actionable insights from company research data to enable hyper-personalized outreach. Always output valid JSON."
+        }
+      },
+      "id": "a1b2c3d4-0004-4000-8000-000000000004",
+      "name": "AI Agent - Analyze Company",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.7,
+      "position": [1000, 460]
     },
     {
       "parameters": {
         "model": "gpt-4o",
         "options": {
-          "temperature": 0.4,
-          "maxTokens": 600
-        },
-        "messages": {
-          "values": [
-            {
-              "content": "You are a senior B2B sales research analyst. Your job is to analyze company data and identify actionable sales intelligence."
-            },
-            {
-              "content": "=Analyze the following research data for the company at domain \"{{ $json.company_domain }}\".\n\n--- SEARCH RESULTS ---\n{{ $json.search_results }}\n\n--- COMPANY ENRICHMENT DATA ---\n{{ $json.company_info }}\n\n--- INSTRUCTIONS ---\n1. Summarize what this company does in 1-2 sentences.\n2. Identify their most likely current pain point or strategic priority based on recent news, hiring trends, or product launches.\n3. Identify 1 specific icebreaker fact (recent funding round, product launch, executive hire, award, or partnership) that we can reference in a cold email.\n4. Assess how our AI-powered workflow automation service could help them.\n\nOutput your analysis in this exact JSON format:\n{\n  \"company_summary\": \"...\",\n  \"key_pain_point\": \"...\",\n  \"icebreaker\": \"...\",\n  \"service_relevance\": \"...\"\n}",
-              "role": "user"
-            }
-          ]
+          "temperature": 0.3
         }
       },
-      "id": "a1b2c3d4-0006-4000-8000-000000000006",
-      "name": "AI Analysis - Identify Pain Points",
-      "type": "@n8n/n8n-nodes-langchain.openAi",
-      "typeVersion": 1.8,
-      "position": [1200, 560],
+      "id": "a1b2c3d4-0004-4000-8000-100000000001",
+      "name": "OpenAI Chat Model - Analysis",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [940, 680],
       "credentials": {
         "openAiApi": {
           "id": "REPLACE_WITH_OPENAI_CREDENTIAL_ID",
@@ -160,7 +118,7 @@
             {
               "id": "parse-field-1",
               "name": "analysis",
-              "value": "={{ $json.text }}",
+              "value": "={{ $json.output }}",
               "type": "string"
             },
             {
@@ -185,36 +143,38 @@
         },
         "options": {}
       },
-      "id": "a1b2c3d4-0007-4000-8000-000000000007",
+      "id": "a1b2c3d4-0005-4000-8000-000000000005",
       "name": "Prepare Email Context",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
-      "position": [1440, 560]
+      "position": [1280, 460]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Write a cold email to {{ $json.prospect_name }} ({{ $json.prospect_role }}) at the company {{ $json.company_domain }}.\n\nHere is the sales intelligence analysis:\n{{ $json.analysis }}\n\n--- RULES ---\n1. Start with a specific icebreaker referencing something real about their company (from the analysis above).\n2. Identify their pain point in 1 sentence and position our AI-powered workflow automation service as the solution.\n3. Include a clear, low-friction CTA (e.g., \"Worth a 15-min chat this week?\").\n4. Tone: Professional but conversational. Sound like a human, not a robot.\n5. Max 150 words total.\n6. Do NOT include a subject line in the body.\n\nAlso generate a compelling subject line (max 8 words) separately.\n\nOutput in this exact JSON format:\n{\n  \"subject_line\": \"...\",\n  \"email_body\": \"...\"\n}",
+        "options": {
+          "systemMessage": "You are an elite cold email copywriter who writes short, high-converting B2B emails. You never use generic phrases like 'I hope this email finds you well' or 'I wanted to reach out'. Every email you write feels personal and relevant. Always output valid JSON."
+        }
+      },
+      "id": "a1b2c3d4-0006-4000-8000-000000000006",
+      "name": "AI Agent - Draft Cold Email",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.7,
+      "position": [1540, 460]
     },
     {
       "parameters": {
         "model": "gpt-4o",
         "options": {
-          "temperature": 0.7,
-          "maxTokens": 500
-        },
-        "messages": {
-          "values": [
-            {
-              "content": "You are an elite cold email copywriter who writes short, high-converting B2B emails. You never use generic phrases like 'I hope this email finds you well' or 'I wanted to reach out'. Every email you write feels personal and relevant."
-            },
-            {
-              "content": "=Write a cold email to {{ $json.prospect_name }} ({{ $json.prospect_role }}) at the company {{ $json.company_domain }}.\n\nHere is the sales intelligence analysis:\n{{ $json.analysis }}\n\n--- RULES ---\n1. Start with a specific icebreaker referencing something real about their company (from the analysis above).\n2. Identify their pain point in 1 sentence and position our AI-powered workflow automation service as the solution.\n3. Include a clear, low-friction CTA (e.g., \"Worth a 15-min chat this week?\").\n4. Tone: Professional but conversational. Sound like a human, not a robot.\n5. Max 150 words total.\n6. Do NOT include a subject line in the body.\n\nAlso generate a compelling subject line (max 8 words) separately.\n\nOutput in this exact JSON format:\n{\n  \"subject_line\": \"...\",\n  \"email_body\": \"...\"\n}",
-              "role": "user"
-            }
-          ]
+          "temperature": 0.7
         }
       },
-      "id": "a1b2c3d4-0008-4000-8000-000000000008",
-      "name": "AI Draft - Cold Email",
-      "type": "@n8n/n8n-nodes-langchain.openAi",
-      "typeVersion": 1.8,
-      "position": [1680, 560],
+      "id": "a1b2c3d4-0006-4000-8000-100000000002",
+      "name": "OpenAI Chat Model - Email",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [1480, 680],
       "credentials": {
         "openAiApi": {
           "id": "REPLACE_WITH_OPENAI_CREDENTIAL_ID",
@@ -247,7 +207,7 @@
             {
               "id": "final-field-4",
               "name": "drafted_email",
-              "value": "={{ $json.text }}",
+              "value": "={{ $json.output }}",
               "type": "string"
             },
             {
@@ -266,11 +226,11 @@
         },
         "options": {}
       },
-      "id": "a1b2c3d4-0009-4000-8000-000000000009",
+      "id": "a1b2c3d4-0007-4000-8000-000000000007",
       "name": "Format Final Output",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
-      "position": [1920, 560]
+      "position": [1800, 460]
     },
     {
       "parameters": {
@@ -354,11 +314,11 @@
         },
         "options": {}
       },
-      "id": "a1b2c3d4-0010-4000-8000-000000000010",
+      "id": "a1b2c3d4-0008-4000-8000-000000000008",
       "name": "Save to Google Sheets",
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.5,
-      "position": [2200, 440],
+      "position": [2080, 340],
       "credentials": {
         "googleSheetsOAuth2Api": {
           "id": "REPLACE_WITH_GOOGLE_SHEETS_CREDENTIAL_ID",
@@ -368,33 +328,42 @@
     },
     {
       "parameters": {
-        "channel": {
-          "__rl": true,
-          "mode": "name",
-          "value": "#sales-prospecting"
-        },
-        "message": "=:envelope: *New B2B Prospect Email Drafted*\n\n*Company:* {{ $json.company_domain }}\n*Prospect:* {{ $json.prospect_name }} ({{ $json.prospect_role }})\n*Status:* {{ $json.status }}\n*Generated:* {{ $json.generated_at }}\n\n---\n*Email Draft:*\n{{ $json.drafted_email }}",
-        "otherOptions": {}
+        "sendTo": "REPLACE_WITH_YOUR_EMAIL@gmail.com",
+        "subject": "=New B2B Prospect Email Drafted - {{ $json.prospect_name }} @ {{ $json.company_domain }}",
+        "message": "=<h2>New B2B Prospect Email Drafted</h2><br><br><b>Company:</b> {{ $json.company_domain }}<br><b>Prospect:</b> {{ $json.prospect_name }} ({{ $json.prospect_role }})<br><b>Status:</b> {{ $json.status }}<br><b>Generated:</b> {{ $json.generated_at }}<br><br><hr><br><b>Email Draft:</b><br><pre>{{ $json.drafted_email }}</pre>",
+        "options": {}
       },
-      "id": "a1b2c3d4-0011-4000-8000-000000000011",
-      "name": "Notify via Slack",
-      "type": "n8n-nodes-base.slack",
-      "typeVersion": 2.2,
-      "position": [2200, 680],
+      "id": "a1b2c3d4-0009-4000-8000-000000000009",
+      "name": "Notify via Gmail",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [2080, 580],
       "credentials": {
-        "slackOAuth2Api": {
-          "id": "REPLACE_WITH_SLACK_CREDENTIAL_ID",
-          "name": "Slack OAuth2"
+        "gmailOAuth2": {
+          "id": "REPLACE_WITH_GMAIL_CREDENTIAL_ID",
+          "name": "Gmail OAuth2"
         }
       }
     },
     {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ success: true, company: $('Format Final Output').item.json.company_domain, prospect: $('Format Final Output').item.json.prospect_name, status: $('Format Final Output').item.json.status, email_draft: $('Format Final Output').item.json.drafted_email }) }}",
+        "options": {}
+      },
+      "id": "a1b2c3d4-0010-4000-8000-000000000010",
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [2360, 460]
+    },
+    {
       "parameters": {},
-      "id": "a1b2c3d4-0012-4000-8000-000000000012",
+      "id": "a1b2c3d4-0011-4000-8000-000000000011",
       "name": "Error Trigger",
       "type": "n8n-nodes-base.errorTrigger",
       "typeVersion": 1,
-      "position": [220, 900]
+      "position": [220, 820]
     },
     {
       "parameters": {
@@ -428,45 +397,104 @@
         },
         "options": {}
       },
-      "id": "a1b2c3d4-0013-4000-8000-000000000013",
+      "id": "a1b2c3d4-0012-4000-8000-000000000012",
       "name": "Format Error Details",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
-      "position": [480, 900]
+      "position": [480, 820]
     },
     {
       "parameters": {
-        "channel": {
-          "__rl": true,
-          "mode": "name",
-          "value": "#sales-prospecting-errors"
-        },
-        "message": "=:rotating_light: *Workflow Error - B2B AI Sales Prospector*\n\n*Failed Node:* {{ $json.error_node }}\n*Error:* {{ $json.error_message }}\n*Time:* {{ $json.failed_at }}\n\nPlease investigate and re-run the failed execution.",
-        "otherOptions": {}
+        "sendTo": "REPLACE_WITH_YOUR_EMAIL@gmail.com",
+        "subject": "=ALERT: B2B Sales Prospector Failed - {{ $json.error_node }}",
+        "message": "=<h2 style=\"color:red;\">Workflow Error - B2B AI Sales Prospector</h2><br><br><b>Failed Node:</b> {{ $json.error_node }}<br><b>Error:</b> {{ $json.error_message }}<br><b>Time:</b> {{ $json.failed_at }}<br><br><p>Please investigate and re-run the failed execution.</p>",
+        "options": {}
       },
-      "id": "a1b2c3d4-0014-4000-8000-000000000014",
-      "name": "Notify Error via Slack",
-      "type": "n8n-nodes-base.slack",
-      "typeVersion": 2.2,
-      "position": [740, 900],
+      "id": "a1b2c3d4-0013-4000-8000-000000000013",
+      "name": "Error Notify via Gmail",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [740, 820],
       "credentials": {
-        "slackOAuth2Api": {
-          "id": "REPLACE_WITH_SLACK_CREDENTIAL_ID",
-          "name": "Slack OAuth2"
+        "gmailOAuth2": {
+          "id": "REPLACE_WITH_GMAIL_CREDENTIAL_ID",
+          "name": "Gmail OAuth2"
         }
       }
     },
     {
       "parameters": {
-        "respondWith": "json",
-        "responseBody": "={{ JSON.stringify({ success: true, company: $('Format Final Output').item.json.company_domain, prospect: $('Format Final Output').item.json.prospect_name, status: $('Format Final Output').item.json.status, email_draft: $('Format Final Output').item.json.drafted_email }) }}",
+        "documentId": {
+          "__rl": true,
+          "mode": "url",
+          "value": "REPLACE_WITH_YOUR_GOOGLE_SHEET_URL"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "list",
+          "value": "Errors"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Workflow": "={{ $json.workflow_name }}",
+            "Failed Node": "={{ $json.error_node }}",
+            "Error Message": "={{ $json.error_message }}",
+            "Failed At": "={{ $json.failed_at }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Workflow",
+              "displayName": "Workflow",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "Failed Node",
+              "displayName": "Failed Node",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "Error Message",
+              "displayName": "Error Message",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "Failed At",
+              "displayName": "Failed At",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            }
+          ]
+        },
         "options": {}
       },
-      "id": "a1b2c3d4-0015-4000-8000-000000000015",
-      "name": "Respond to Webhook",
-      "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.1,
-      "position": [2460, 560]
+      "id": "a1b2c3d4-0014-4000-8000-000000000014",
+      "name": "Log Error to Google Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [740, 1020],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets OAuth2"
+        }
+      }
     }
   ],
   "connections": {
@@ -474,55 +502,14 @@
       "main": [
         [
           {
-            "node": "Research Company - Serper API",
-            "type": "main",
-            "index": 0
-          },
-          {
-            "node": "Enrich Company - Clearbit",
+            "node": "Research Company - Tavily",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Research Company - Serper API": {
-      "main": [
-        [
-          {
-            "node": "Merge Research Data",
-            "type": "main",
-            "index": 0
-          }
-        ],
-        [
-          {
-            "node": "Merge Research Data",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Enrich Company - Clearbit": {
-      "main": [
-        [
-          {
-            "node": "Merge Research Data",
-            "type": "main",
-            "index": 1
-          }
-        ],
-        [
-          {
-            "node": "Merge Research Data",
-            "type": "main",
-            "index": 1
-          }
-        ]
-      ]
-    },
-    "Merge Research Data": {
+    "Research Company - Tavily": {
       "main": [
         [
           {
@@ -537,14 +524,25 @@
       "main": [
         [
           {
-            "node": "AI Analysis - Identify Pain Points",
+            "node": "AI Agent - Analyze Company",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "AI Analysis - Identify Pain Points": {
+    "OpenAI Chat Model - Analysis": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent - Analyze Company",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent - Analyze Company": {
       "main": [
         [
           {
@@ -559,14 +557,25 @@
       "main": [
         [
           {
-            "node": "AI Draft - Cold Email",
+            "node": "AI Agent - Draft Cold Email",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "AI Draft - Cold Email": {
+    "OpenAI Chat Model - Email": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent - Draft Cold Email",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent - Draft Cold Email": {
       "main": [
         [
           {
@@ -586,7 +595,7 @@
             "index": 0
           },
           {
-            "node": "Notify via Slack",
+            "node": "Notify via Gmail",
             "type": "main",
             "index": 0
           }
@@ -619,7 +628,12 @@
       "main": [
         [
           {
-            "node": "Notify Error via Slack",
+            "node": "Error Notify via Gmail",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Log Error to Google Sheets",
             "type": "main",
             "index": 0
           }
@@ -651,5 +665,5 @@
   ],
   "triggerCount": 1,
   "updatedAt": "2025-01-28T00:00:00.000Z",
-  "versionId": "1"
+  "versionId": "2"
 }
