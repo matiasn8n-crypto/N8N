@@ -1,0 +1,596 @@
+{
+  "name": "AI Freight Auditor - Revisore Fatture Logistiche",
+  "nodes": [
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "triggerOn": "specificFolder",
+        "folderToWatch": {
+          "__rl": true,
+          "mode": "url",
+          "value": "REPLACE_WITH_GOOGLE_DRIVE_FOLDER_URL"
+        },
+        "event": "fileCreated",
+        "options": {}
+      },
+      "id": "freight-001-0001-4000-8000-000000000001",
+      "name": "Google Drive - Nuova Fattura",
+      "type": "n8n-nodes-base.googleDriveTrigger",
+      "typeVersion": 1,
+      "position": [220, 460],
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "REPLACE_WITH_GOOGLE_DRIVE_CREDENTIAL_ID",
+          "name": "Google Drive OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "freight-auditor",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "freight-001-0001-4000-8000-000000000002",
+      "name": "Webhook - Carica Fattura Manuale",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [220, 260],
+      "webhookId": "freight-auditor-webhook"
+    },
+    {
+      "parameters": {
+        "operation": "download",
+        "fileId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $json.id }}"
+        },
+        "options": {
+          "binaryPropertyName": "fattura_pdf"
+        }
+      },
+      "id": "freight-001-0002-4000-8000-000000000003",
+      "name": "Google Drive - Scarica Fattura",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [480, 460],
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "REPLACE_WITH_GOOGLE_DRIVE_CREDENTIAL_ID",
+          "name": "Google Drive OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "prep-field-1",
+              "name": "file_id",
+              "value": "={{ $json.id || $('Webhook - Carica Fattura Manuale').item.json.body.file_id }}",
+              "type": "string"
+            },
+            {
+              "id": "prep-field-2",
+              "name": "file_name",
+              "value": "={{ $json.name || $('Webhook - Carica Fattura Manuale').item.json.body.file_name || 'fattura_sconosciuta' }}",
+              "type": "string"
+            },
+            {
+              "id": "prep-field-3",
+              "name": "file_content_base64",
+              "value": "={{ $binary.fattura_pdf ? $binary.fattura_pdf.data : '' }}",
+              "type": "string"
+            },
+            {
+              "id": "prep-field-4",
+              "name": "mime_type",
+              "value": "={{ $binary.fattura_pdf ? $binary.fattura_pdf.mimeType : 'application/pdf' }}",
+              "type": "string"
+            },
+            {
+              "id": "prep-field-5",
+              "name": "audit_timestamp",
+              "value": "={{ $now.toISO() }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "freight-001-0003-4000-8000-000000000004",
+      "name": "Prepara Dati Fattura",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [740, 460]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Sei un esperto revisore di fatture logistiche (Freight Auditor). Analizza attentamente questa fattura e trova TUTTI gli errori di denaro.\n\n**NOME FILE:** {{ $json.file_name }}\n\n**CONTENUTO FATTURA (estratto):**\n{{ $json.extracted_text || 'Analizza il documento allegato' }}\n\n---\n\n**ISTRUZIONI DI AUDIT:**\n\n1. **ESTRAI I DATI CHIAVE:**\n   - Numero fattura\n   - Data fattura\n   - Fornitore/Vettore\n   - Totale fatturato\n   - Ogni singola voce di costo (trasporto, carburante, pedaggi, handling, ecc.)\n\n2. **VERIFICA MATEMATICA:**\n   - Controlla che la somma delle voci corrisponda al totale\n   - Verifica i calcoli di IVA (solitamente 22% in Italia)\n   - Controlla eventuali sconti applicati\n   - Verifica arrotondamenti sospetti\n\n3. **CERCA ERRORI COMUNI:**\n   - Doppie fatturazioni (stesso servizio fatturato due volte)\n   - Costi extra non concordati\n   - Tariffe diverse da quelle contrattuali (se menzionate)\n   - Supplementi carburante eccessivi\n   - Costi di sosta/attesa non giustificati\n   - Pesi o volumi gonfiati\n   - Errori di conversione valuta\n   - Pedaggi autostradali duplicati\n\n4. **VALUTA ANOMALIE:**\n   - Prezzi molto diversi dalla media di mercato\n   - Servizi non richiesti o non necessari\n   - Incongruenze tra quantità dichiarate e fatturate\n\n**OUTPUT RICHIESTO (JSON):**\n```json\n{\n  \"numero_fattura\": \"...\",\n  \"data_fattura\": \"...\",\n  \"fornitore\": \"...\",\n  \"totale_fatturato\": 0.00,\n  \"totale_corretto_calcolato\": 0.00,\n  \"differenza_trovata\": 0.00,\n  \"errori_trovati\": [\n    {\n      \"tipo_errore\": \"Calcolo errato / Doppia fatturazione / Voce sospetta / etc.\",\n      \"descrizione\": \"Descrizione dettagliata dell'errore\",\n      \"importo_errato\": 0.00,\n      \"importo_corretto\": 0.00,\n      \"risparmio_potenziale\": 0.00\n    }\n  ],\n  \"risparmio_totale_potenziale\": 0.00,\n  \"livello_rischio\": \"ALTO/MEDIO/BASSO\",\n  \"raccomandazione\": \"Azione consigliata...\",\n  \"note_aggiuntive\": \"Altre osservazioni...\"\n}\n```\n\nSe NON trovi errori, restituisci comunque il JSON con `errori_trovati: []` e `risparmio_totale_potenziale: 0`.\n\nSii MOLTO PRECISO con i numeri. Un buon freight auditor può far risparmiare migliaia di euro.",
+        "options": {
+          "systemMessage": "Sei un esperto Freight Auditor (revisore di fatture logistiche) con 20 anni di esperienza nel settore trasporti e logistica. Il tuo compito è trovare OGNI errore, sovrapprezzo, o anomalia nelle fatture. Sei meticoloso, preciso con i numeri, e non ti sfugge nulla. Conosci tutte le tattiche usate per gonfiare le fatture logistiche. Restituisci SEMPRE output in formato JSON valido."
+        }
+      },
+      "id": "freight-001-0004-4000-8000-000000000005",
+      "name": "AI Agent - Freight Auditor",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.7,
+      "position": [1000, 460]
+    },
+    {
+      "parameters": {
+        "model": "gpt-4o",
+        "options": {
+          "temperature": 0.1,
+          "maxTokens": 4096
+        }
+      },
+      "id": "freight-001-0004-4000-8000-100000000001",
+      "name": "OpenAI GPT-4o - Auditor",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [940, 680],
+      "credentials": {
+        "openAiApi": {
+          "id": "REPLACE_WITH_OPENAI_CREDENTIAL_ID",
+          "name": "OpenAI API Key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Estrai il JSON dall'output dell'AI Agent\nconst aiOutput = $input.first().json.output;\nconst fileName = $('Prepara Dati Fattura').first().json.file_name;\nconst fileId = $('Prepara Dati Fattura').first().json.file_id;\nconst auditTimestamp = $('Prepara Dati Fattura').first().json.audit_timestamp;\n\nlet auditResult;\n\ntry {\n  // Cerca il JSON nella risposta (potrebbe essere dentro ```json ... ```)\n  const jsonMatch = aiOutput.match(/\\{[\\s\\S]*\\}/);\n  if (jsonMatch) {\n    auditResult = JSON.parse(jsonMatch[0]);\n  } else {\n    throw new Error('JSON non trovato nella risposta');\n  }\n} catch (e) {\n  // Se il parsing fallisce, crea un risultato di errore\n  auditResult = {\n    numero_fattura: 'ERRORE_PARSING',\n    data_fattura: '',\n    fornitore: '',\n    totale_fatturato: 0,\n    totale_corretto_calcolato: 0,\n    differenza_trovata: 0,\n    errori_trovati: [],\n    risparmio_totale_potenziale: 0,\n    livello_rischio: 'N/A',\n    raccomandazione: 'Revisione manuale necessaria - parsing fallito',\n    note_aggiuntive: `Errore: ${e.message}. Output originale: ${aiOutput.substring(0, 500)}`\n  };\n}\n\n// Aggiungi metadati\nconst result = {\n  // Metadati file\n  file_id: fileId,\n  file_name: fileName,\n  audit_timestamp: auditTimestamp,\n  \n  // Risultati audit\n  numero_fattura: auditResult.numero_fattura || '',\n  data_fattura: auditResult.data_fattura || '',\n  fornitore: auditResult.fornitore || '',\n  totale_fatturato: auditResult.totale_fatturato || 0,\n  totale_corretto: auditResult.totale_corretto_calcolato || 0,\n  differenza: auditResult.differenza_trovata || 0,\n  \n  // Errori\n  numero_errori: auditResult.errori_trovati ? auditResult.errori_trovati.length : 0,\n  errori_dettaglio: JSON.stringify(auditResult.errori_trovati || []),\n  risparmio_potenziale: auditResult.risparmio_totale_potenziale || 0,\n  \n  // Valutazione\n  livello_rischio: auditResult.livello_rischio || 'N/A',\n  raccomandazione: auditResult.raccomandazione || '',\n  note: auditResult.note_aggiuntive || '',\n  \n  // Flag per notifica\n  richiede_attenzione: (auditResult.risparmio_totale_potenziale > 0 || auditResult.livello_rischio === 'ALTO'),\n  \n  // Output completo per riferimento\n  audit_completo: JSON.stringify(auditResult, null, 2)\n};\n\nreturn [{ json: result }];"
+      },
+      "id": "freight-001-0005-4000-8000-000000000006",
+      "name": "Elabora Risultato Audit",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1280, 460]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "url",
+          "value": "REPLACE_WITH_YOUR_GOOGLE_SHEET_URL"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "list",
+          "value": "Audit Fatture"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Data Audit": "={{ $json.audit_timestamp }}",
+            "File": "={{ $json.file_name }}",
+            "N. Fattura": "={{ $json.numero_fattura }}",
+            "Data Fattura": "={{ $json.data_fattura }}",
+            "Fornitore": "={{ $json.fornitore }}",
+            "Totale Fatturato": "={{ $json.totale_fatturato }}",
+            "Totale Corretto": "={{ $json.totale_corretto }}",
+            "Differenza": "={{ $json.differenza }}",
+            "N. Errori": "={{ $json.numero_errori }}",
+            "Risparmio €": "={{ $json.risparmio_potenziale }}",
+            "Rischio": "={{ $json.livello_rischio }}",
+            "Raccomandazione": "={{ $json.raccomandazione }}",
+            "Note": "={{ $json.note }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            { "id": "Data Audit", "displayName": "Data Audit", "type": "string", "required": false, "defaultMatch": false, "display": true, "canBeUsedToMatch": true },
+            { "id": "File", "displayName": "File", "type": "string", "required": false, "defaultMatch": false, "display": true, "canBeUsedToMatch": true },
+            { "id": "N. Fattura", "displayName": "N. Fattura", "type": "string", "required": false, "defaultMatch": false, "display": true, "canBeUsedToMatch": true },
+            { "id": "Data Fattura", "displayName": "Data Fattura", "type": "string", "required": false, "defaultMatch": false, "display": true, "canBeUsedToMatch": false },
+            { "id": "Fornitore", "displayName": "Fornitore", "type": "string", "required": false, "defaultMatch": false, "display": true, "canBeUsedToMatch": true },
+            { "id": "Totale Fatturato", "displayName": "Totale Fatturato", "type": "number", "required": false, "defaultMatch": false, "display": true, "canBeUsedToMatch": false },
+            { "id": "Totale Corretto", "displayName": "Totale Corretto", "type": "number", "required": false, "defaultMatch": false, "display": true, "canBeUsedToMatch": false },
+            { "id": "Differenza", "displayName": "Differenza", "type": "number", "required": false, "defaultMatch": false, "display": true, "canBeUsedToMatch": false },
+            { "id": "N. Errori", "displayName": "N. Errori", "type": "number", "required": false, "defaultMatch": false, "display": true, "canBeUsedToMatch": false },
+            { "id": "Risparmio €", "displayName": "Risparmio €", "type": "number", "required": false, "defaultMatch": false, "display": true, "canBeUsedToMatch": false },
+            { "id": "Rischio", "displayName": "Rischio", "type": "string", "required": false, "defaultMatch": false, "display": true, "canBeUsedToMatch": false },
+            { "id": "Raccomandazione", "displayName": "Raccomandazione", "type": "string", "required": false, "defaultMatch": false, "display": true, "canBeUsedToMatch": false },
+            { "id": "Note", "displayName": "Note", "type": "string", "required": false, "defaultMatch": false, "display": true, "canBeUsedToMatch": false }
+          ]
+        },
+        "options": {}
+      },
+      "id": "freight-001-0006-4000-8000-000000000007",
+      "name": "Salva in Google Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [1540, 340],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "condition-errori",
+              "leftValue": "={{ $json.richiede_attenzione }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "freight-001-0007-4000-8000-000000000008",
+      "name": "Errori Trovati?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1540, 560]
+    },
+    {
+      "parameters": {
+        "sendTo": "REPLACE_WITH_YOUR_EMAIL@gmail.com",
+        "subject": "=🚨 ALERT Freight Audit: {{ $json.numero_errori }} errori trovati - Risparmio potenziale €{{ $json.risparmio_potenziale }}",
+        "message": "=<div style=\"font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;\">\n  <h2 style=\"color: #d32f2f;\">⚠️ Errori Rilevati nella Fattura</h2>\n  \n  <table style=\"width: 100%; border-collapse: collapse; margin: 20px 0;\">\n    <tr style=\"background: #f5f5f5;\">\n      <td style=\"padding: 10px; border: 1px solid #ddd;\"><strong>File Analizzato</strong></td>\n      <td style=\"padding: 10px; border: 1px solid #ddd;\">{{ $json.file_name }}</td>\n    </tr>\n    <tr>\n      <td style=\"padding: 10px; border: 1px solid #ddd;\"><strong>N. Fattura</strong></td>\n      <td style=\"padding: 10px; border: 1px solid #ddd;\">{{ $json.numero_fattura }}</td>\n    </tr>\n    <tr style=\"background: #f5f5f5;\">\n      <td style=\"padding: 10px; border: 1px solid #ddd;\"><strong>Fornitore</strong></td>\n      <td style=\"padding: 10px; border: 1px solid #ddd;\">{{ $json.fornitore }}</td>\n    </tr>\n    <tr>\n      <td style=\"padding: 10px; border: 1px solid #ddd;\"><strong>Data Fattura</strong></td>\n      <td style=\"padding: 10px; border: 1px solid #ddd;\">{{ $json.data_fattura }}</td>\n    </tr>\n  </table>\n  \n  <div style=\"background: #ffebee; border-left: 4px solid #d32f2f; padding: 15px; margin: 20px 0;\">\n    <h3 style=\"margin: 0 0 10px 0; color: #d32f2f;\">Riepilogo Errori</h3>\n    <p><strong>Numero Errori:</strong> {{ $json.numero_errori }}</p>\n    <p><strong>Totale Fatturato:</strong> €{{ $json.totale_fatturato }}</p>\n    <p><strong>Totale Corretto:</strong> €{{ $json.totale_corretto }}</p>\n    <p style=\"font-size: 18px; color: #d32f2f;\"><strong>💰 RISPARMIO POTENZIALE: €{{ $json.risparmio_potenziale }}</strong></p>\n  </div>\n  \n  <div style=\"background: #fff3e0; border-left: 4px solid #ff9800; padding: 15px; margin: 20px 0;\">\n    <h3 style=\"margin: 0 0 10px 0;\">🎯 Raccomandazione</h3>\n    <p>{{ $json.raccomandazione }}</p>\n  </div>\n  \n  <div style=\"background: #e3f2fd; padding: 15px; margin: 20px 0; border-radius: 4px;\">\n    <h4 style=\"margin: 0 0 10px 0;\">📝 Note Aggiuntive</h4>\n    <p>{{ $json.note }}</p>\n  </div>\n  \n  <div style=\"background: #f5f5f5; padding: 15px; margin: 20px 0; border-radius: 4px;\">\n    <h4 style=\"margin: 0 0 10px 0;\">📋 Dettaglio Errori (JSON)</h4>\n    <pre style=\"background: #fff; padding: 10px; overflow-x: auto; font-size: 12px;\">{{ $json.errori_dettaglio }}</pre>\n  </div>\n  \n  <p style=\"color: #666; font-size: 12px; margin-top: 30px;\">\n    Audit eseguito il {{ $json.audit_timestamp }} dal sistema AI Freight Auditor\n  </p>\n</div>",
+        "options": {}
+      },
+      "id": "freight-001-0008-4000-8000-000000000009",
+      "name": "Gmail - Notifica Errori",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [1800, 480],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "REPLACE_WITH_GMAIL_CREDENTIAL_ID",
+          "name": "Gmail OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "ok-field-1",
+              "name": "status",
+              "value": "Fattura verificata - Nessun errore",
+              "type": "string"
+            },
+            {
+              "id": "ok-field-2",
+              "name": "file_name",
+              "value": "={{ $json.file_name }}",
+              "type": "string"
+            },
+            {
+              "id": "ok-field-3",
+              "name": "audit_timestamp",
+              "value": "={{ $json.audit_timestamp }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "freight-001-0009-4000-8000-000000000010",
+      "name": "Nessun Errore - OK",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [1800, 680]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ success: true, file: $('Elabora Risultato Audit').first().json.file_name, numero_fattura: $('Elabora Risultato Audit').first().json.numero_fattura, fornitore: $('Elabora Risultato Audit').first().json.fornitore, errori_trovati: $('Elabora Risultato Audit').first().json.numero_errori, risparmio_potenziale: $('Elabora Risultato Audit').first().json.risparmio_potenziale, livello_rischio: $('Elabora Risultato Audit').first().json.livello_rischio, raccomandazione: $('Elabora Risultato Audit').first().json.raccomandazione, audit_completo: JSON.parse($('Elabora Risultato Audit').first().json.audit_completo || '{}'), audit_timestamp: $('Elabora Risultato Audit').first().json.audit_timestamp }) }}",
+        "options": {}
+      },
+      "id": "freight-001-0010-4000-8000-000000000011",
+      "name": "Risposta Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [2060, 260]
+    },
+    {
+      "parameters": {},
+      "id": "freight-001-0011-4000-8000-000000000012",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [220, 820]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "err-field-1",
+              "name": "error_message",
+              "value": "={{ $json.execution.error.message }}",
+              "type": "string"
+            },
+            {
+              "id": "err-field-2",
+              "name": "error_node",
+              "value": "={{ $json.execution.lastNodeExecuted }}",
+              "type": "string"
+            },
+            {
+              "id": "err-field-3",
+              "name": "workflow_name",
+              "value": "AI Freight Auditor",
+              "type": "string"
+            },
+            {
+              "id": "err-field-4",
+              "name": "failed_at",
+              "value": "={{ $now.toISO() }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "freight-001-0012-4000-8000-000000000013",
+      "name": "Format Error",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [480, 820]
+    },
+    {
+      "parameters": {
+        "sendTo": "REPLACE_WITH_YOUR_EMAIL@gmail.com",
+        "subject": "=❌ ERRORE Freight Auditor - {{ $json.error_node }}",
+        "message": "=<h2 style=\"color:red;\">Errore nel Workflow Freight Auditor</h2><br><br><b>Nodo Fallito:</b> {{ $json.error_node }}<br><b>Errore:</b> {{ $json.error_message }}<br><b>Timestamp:</b> {{ $json.failed_at }}<br><br><p>Verifica e riprova l'esecuzione.</p>",
+        "options": {}
+      },
+      "id": "freight-001-0013-4000-8000-000000000014",
+      "name": "Gmail - Notifica Errore Sistema",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [740, 820],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "REPLACE_WITH_GMAIL_CREDENTIAL_ID",
+          "name": "Gmail OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "url",
+          "value": "REPLACE_WITH_YOUR_GOOGLE_SHEET_URL"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "list",
+          "value": "Errori Sistema"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Workflow": "={{ $json.workflow_name }}",
+            "Nodo Fallito": "={{ $json.error_node }}",
+            "Errore": "={{ $json.error_message }}",
+            "Timestamp": "={{ $json.failed_at }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            { "id": "Workflow", "displayName": "Workflow", "type": "string", "required": false, "defaultMatch": false, "display": true, "canBeUsedToMatch": false },
+            { "id": "Nodo Fallito", "displayName": "Nodo Fallito", "type": "string", "required": false, "defaultMatch": false, "display": true, "canBeUsedToMatch": false },
+            { "id": "Errore", "displayName": "Errore", "type": "string", "required": false, "defaultMatch": false, "display": true, "canBeUsedToMatch": false },
+            { "id": "Timestamp", "displayName": "Timestamp", "type": "string", "required": false, "defaultMatch": false, "display": true, "canBeUsedToMatch": false }
+          ]
+        },
+        "options": {}
+      },
+      "id": "freight-001-0014-4000-8000-000000000015",
+      "name": "Log Errore in Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [740, 1020],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "## 🚛 AI Freight Auditor\n### Revisore Automatico di Fatture Logistiche\n\n**Come funziona:**\n1. Carica una fattura in Google Drive (cartella monitorata)\n2. L'AI analizza automaticamente la fattura\n3. Trova errori di calcolo, doppie fatturazioni, costi sospetti\n4. Salva i risultati in Google Sheets\n5. Ti notifica via email se trova errori\n\n**Errori che trova:**\n- Somme matematiche errate\n- IVA calcolata male\n- Doppie fatturazioni\n- Supplementi carburante eccessivi\n- Costi di sosta non giustificati\n- Pedaggi duplicati\n- Pesi/volumi gonfiati",
+        "height": 490,
+        "width": 340,
+        "color": 5
+      },
+      "id": "freight-001-note-0000-0000-000000000001",
+      "name": "Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-60, 220]
+    }
+  ],
+  "connections": {
+    "Google Drive - Nuova Fattura": {
+      "main": [
+        [
+          {
+            "node": "Google Drive - Scarica Fattura",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook - Carica Fattura Manuale": {
+      "main": [
+        [
+          {
+            "node": "Google Drive - Scarica Fattura",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Drive - Scarica Fattura": {
+      "main": [
+        [
+          {
+            "node": "Prepara Dati Fattura",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepara Dati Fattura": {
+      "main": [
+        [
+          {
+            "node": "AI Agent - Freight Auditor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI GPT-4o - Auditor": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent - Freight Auditor",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent - Freight Auditor": {
+      "main": [
+        [
+          {
+            "node": "Elabora Risultato Audit",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Elabora Risultato Audit": {
+      "main": [
+        [
+          {
+            "node": "Salva in Google Sheets",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Errori Trovati?",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Risposta Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Errori Trovati?": {
+      "main": [
+        [
+          {
+            "node": "Gmail - Notifica Errori",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Nessun Errore - OK",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Format Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Error": {
+      "main": [
+        [
+          {
+            "node": "Gmail - Notifica Errore Sistema",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Log Errore in Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner",
+    "errorWorkflow": "current"
+  },
+  "staticData": null,
+  "tags": [
+    {
+      "name": "Logistica",
+      "id": "10"
+    },
+    {
+      "name": "AI",
+      "id": "2"
+    },
+    {
+      "name": "Fatturazione",
+      "id": "11"
+    },
+    {
+      "name": "Audit",
+      "id": "12"
+    }
+  ],
+  "triggerCount": 2,
+  "updatedAt": "2025-02-04T00:00:00.000Z",
+  "versionId": "1"
+}
